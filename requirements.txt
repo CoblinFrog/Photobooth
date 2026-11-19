@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+pillow
+httpx
+python-dotenv
+qrcode[pil]
+realtime
+gphoto2
+pytest
