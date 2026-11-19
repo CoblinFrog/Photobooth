@@ -6,7 +6,7 @@ log = logging.getLogger(__name__)
 class GPhotoCamera:
     def __init__(self):
         self.camera = gp.Camera(); self.lock = threading.RLock(); self._resume = True
-        self._last_preview_error = None
+        self._last_preview_error = None; self.preview_error = None
     def connect(self) -> None:
         with self.lock:
             self.camera.init()
@@ -17,13 +17,6 @@ class GPhotoCamera:
                 if "Memory card" in choices:
                     gp.check_result(gp.gp_widget_set_value(target, "Memory card")); changed = True
                 else: log.warning("Camera has no Memory card capturetarget option: %s", choices)
-                try:
-                    viewfinder = gp.check_result(gp.gp_widget_get_child_by_name(cfg, "viewfinder"))
-                    viewfinder_choices = [gp.check_result(gp.gp_widget_get_choice(viewfinder, i)) for i in range(gp.check_result(gp.gp_widget_count_choices(viewfinder)))]
-                    enabled = next((choice for choice in viewfinder_choices if choice.lower() in {"1", "on", "yes", "enabled"}), "1")
-                    gp.check_result(gp.gp_widget_set_value(viewfinder, enabled)); changed = True
-                except Exception as exc:
-                    log.warning("Could not enable Nikon live view: %s", exc)
                 if changed: self.camera.set_config(cfg)
             except Exception as exc: log.warning("Could not configure camera: %s", exc)
             self._resume = True
@@ -43,15 +36,17 @@ class GPhotoCamera:
             for attempt in range(3):
                 try:
                     f = self.camera.capture_preview()
-                    self._last_preview_error = None
+                    self._last_preview_error = None; self.preview_error = None
                     return bytes(f.get_data_and_size())
                 except gp.GPhoto2Error as exc:
                     last = exc; time.sleep(.3)
             message = str(last)
+            self.preview_error = message
             if message != self._last_preview_error:
                 log.warning("Camera live preview unavailable: %s", message)
                 self._last_preview_error = message
-            self.reconnect()
+            try: self.reconnect()
+            except Exception as exc: log.warning("Camera reconnect after preview failure failed: %s", exc)
             if last: raise last
             raise RuntimeError("Preview failed")
     def capture(self, dest: Path) -> Path:

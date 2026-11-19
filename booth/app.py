@@ -218,8 +218,9 @@ async def preview_jpg():
     global cached_preview
     try:
         cached_preview=await asyncio.to_thread(camera.preview_frame)
-    except Exception:
-        log.debug("Camera preview frame failed; serving the last frame",exc_info=True)
+    except Exception as exc:
+        log.warning("Live view frame failed: %s",exc)
+        if not cached_preview: raise HTTPException(503,f"Live view unavailable: {exc}")
     if not cached_preview: raise HTTPException(503,"Camera preview unavailable")
     return Response(cached_preview,media_type="image/jpeg",headers={"Cache-Control":"no-store, no-cache, must-revalidate"})
 
