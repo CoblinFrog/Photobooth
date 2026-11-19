@@ -1,5 +1,5 @@
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 import asyncio, json, logging, mimetypes, secrets, shutil, time
 from pathlib import Path
@@ -22,6 +22,7 @@ last_capture=0.0; timed_out_until=0.0; idle_since=time.monotonic(); last_preview
 main_loop=None
 cached_preview=b""
 _pending_preview_uploads: set[asyncio.Task] = set()
+_remote_cleanup_tasks: dict[str, asyncio.Task] = {}
 
 @asynccontextmanager
 async def lifespan(app):
@@ -46,6 +47,7 @@ async def lifespan(app):
                 if preview.exists(): await asyncio.to_thread(uploader.upload,f"templates/{folder.name}/{preview.name}",preview)
         except Exception: log.warning("Could not publish template preview images",exc_info=True)
     _start_transport()
+    _resume_remote_cleanup_tasks()
     task=asyncio.create_task(_supervisor())
     yield
     task.cancel()
@@ -148,6 +150,44 @@ async def _upload_preview_background(sid,slot,path):
         # strip uploads still happen when the session is finished.
         log.warning("Could not upload review preview for photo %s",slot+1,exc_info=True)
 
+def _local_manifest_path(sid):
+    return settings.data_dir/"sessions"/sid/"manifest.json"
+
+def _schedule_remote_cleanup(sid,expires_at):
+    task=_remote_cleanup_tasks.get(sid)
+    if task and not task.done(): return
+    task=asyncio.create_task(_expire_remote_session(sid,expires_at))
+    _remote_cleanup_tasks[sid]=task
+    task.add_done_callback(lambda finished, session_id=sid: _remote_cleanup_tasks.pop(session_id,None) if _remote_cleanup_tasks.get(session_id) is finished else None)
+
+def _resume_remote_cleanup_tasks():
+    for manifest_path in (settings.data_dir/"sessions").glob("*/manifest.json"):
+        try:
+            manifest=json.loads(manifest_path.read_text())
+            expires_at=manifest.get("supabase_expires_at")
+            if expires_at:
+                _schedule_remote_cleanup(manifest["session"],datetime.fromisoformat(expires_at))
+        except Exception:
+            log.warning("Could not resume remote cleanup for %s",manifest_path,exc_info=True)
+
+async def _expire_remote_session(sid,expires_at):
+    delay=max(0,(expires_at-datetime.now(timezone.utc)).total_seconds())
+    if delay: await asyncio.sleep(delay)
+    while True:
+        try:
+            await asyncio.to_thread(SupabaseUploader().delete_prefix,f"sessions/{sid}/")
+            path=_local_manifest_path(sid)
+            if path.is_file():
+                manifest=json.loads(path.read_text())
+                manifest.pop("supabase_expires_at",None)
+                manifest["supabase_deleted_at"]=datetime.now(timezone.utc).isoformat()
+                path.write_text(json.dumps(manifest,indent=2))
+            log.info("Removed expired Supabase session %s",sid)
+            return
+        except Exception:
+            log.warning("Could not remove expired Supabase session %s; retrying in 30 seconds",sid,exc_info=True)
+            await asyncio.sleep(30)
+
 async def _finish_flow(retry=False):
     global session
     try:
@@ -168,10 +208,15 @@ async def _finish_flow(retry=False):
             await asyncio.to_thread(uploader.upload_manifest,f"sessions/{session.id}/manifest.json",manifest)
             try: await asyncio.to_thread(uploader.delete_prefix,f"sessions/{session.id}/tmp/")
             except Exception: log.warning("Could not remove review previews",exc_info=True)
+            expires_at=datetime.now(timezone.utc)+timedelta(seconds=settings.supabase_session_retention_seconds)
+            local_entries=[{"name":i["name"],"label":i["label"],"file":f"{i['name']}.jpg","url":f"/api/gallery/{session.id}/strip/{i['name']}"} for i in rendered]
+            local_manifest={**manifest,"templates":local_entries,"supabase_expires_at":expires_at.isoformat()}
+            _local_manifest_path(session.id).write_text(json.dumps(local_manifest,indent=2))
+            _schedule_remote_cleanup(session.id,expires_at)
         else:
             entries=[{"name":i["name"],"label":i["label"],"file":f"{i['name']}.jpg","url":f"/api/gallery/{session.id}/strip/{i['name']}"} for i in rendered]
             manifest={"session":session.id,"created":datetime.now(timezone.utc).isoformat(),"default":default,"templates":entries}
-            (settings.data_dir/"sessions"/session.id/"manifest.json").write_text(json.dumps(manifest,indent=2))
+            _local_manifest_path(session.id).write_text(json.dumps(manifest,indent=2))
         session.gallery_url=f"{settings.pages_url}/gallery.html?s={session.id}" if settings.pages_url else f"/gallery.html?s={session.id}"
         await _transition("done",force=True)
     except Exception as exc:
