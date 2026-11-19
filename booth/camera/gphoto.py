@@ -42,7 +42,7 @@ class GPhotoCamera:
             for attempt in range(3):
                 try:
                     self._context_error = None
-                    f = gp.check_result(gp.gp_camera_capture_preview(self.camera, context=self.preview_context))
+                    f = gp.check_result(gp.gp_camera_capture_preview(self.camera, None, self.preview_context))
                     data = gp.check_result(gp.gp_file_get_data_and_size(f))
                     self._last_preview_error = None; self.preview_error = None
                     return bytes(data)
