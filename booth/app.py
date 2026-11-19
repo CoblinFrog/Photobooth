@@ -21,7 +21,6 @@ lock=asyncio.Lock(); session=Session(); camera=None; transport=None; templates=[
 last_capture=0.0; timed_out_until=0.0; idle_since=time.monotonic(); last_preview=time.monotonic()
 main_loop=None
 cached_preview=b""
-_pending_preview_uploads: set[asyncio.Task] = set()
 _remote_cleanup_tasks: dict[str, asyncio.Task] = {}
 
 @asynccontextmanager
@@ -78,8 +77,7 @@ def _state(for_client=None):
         if p:
             preview=settings.data_dir/"sessions"/session.id/"preview"/f"{i}.jpg"
             version=preview.stat().st_mtime_ns if preview.exists() else 0
-            url=_storage_public(f"sessions/{session.id}/tmp/{i}.jpg") or f"/files/{session.id}/preview/{i}.jpg"
-            shots.append({"slot":i,"url":f"{url}?v={version}"})
+            shots.append({"slot":i,"tv_url":f"/files/{session.id}/preview/{i}.jpg?v={version}"})
         else:
             shots.append(None)
     return {"session":session.id,"control_url":f"{settings.pages_url}/control.html" if settings.pages_url else None,"phase":session.phase.value,"slot":session.slot,"template":session.template,"countdown":session.countdown,"shots":shots,"templates":_template_state(),"gallery_url":session.gallery_url,"error":session.error,"error_kind":session.error_kind,"controller_id":session.controller_id,"controller":bool(for_client and for_client==session.controller_id),"offline":bool(not transport or not transport.online),"camera_sleeping":session.phase==Phase.IDLE and time.monotonic()-idle_since>600,"local":session.local}
@@ -123,10 +121,6 @@ async def _capture_flow():
         session.photos[session.slot]=dest
         preview=settings.data_dir/"sessions"/session.id/"preview"/f"{session.slot}.jpg"
         await asyncio.to_thread(_make_preview,dest,preview)
-        if settings.supabase_url and settings.service_key:
-            task=asyncio.create_task(_upload_preview_background(session.id,session.slot,preview))
-            _pending_preview_uploads.add(task)
-            task.add_done_callback(_pending_preview_uploads.discard)
         session.countdown=None
         await _transition("camera_captured",force=True)
     except Exception as exc:
@@ -138,17 +132,6 @@ def _make_preview(source:Path,dest:Path):
     dest.parent.mkdir(parents=True,exist_ok=True)
     with Image.open(source) as im:
         im=ImageOps.exif_transpose(im).convert("RGB"); im.thumbnail((800,800),Image.Resampling.LANCZOS); im.save(dest,"JPEG",quality=82,optimize=True)
-
-def _upload_preview(sid,slot,path):
-    uploader=SupabaseUploader(); uploader.upload(f"sessions/{sid}/tmp/{slot}.jpg",path)
-
-async def _upload_preview_background(sid,slot,path):
-    try:
-        await asyncio.to_thread(_upload_preview,sid,slot,path)
-    except Exception:
-        # Preview upload is best effort; the original stays on disk and final
-        # strip uploads still happen when the session is finished.
-        log.warning("Could not upload review preview for photo %s",slot+1,exc_info=True)
 
 def _local_manifest_path(sid):
     return settings.data_dir/"sessions"/sid/"manifest.json"
@@ -197,8 +180,6 @@ async def _finish_flow(retry=False):
         rendered=await asyncio.to_thread(render_all,photos,out,settings.template_dir,settings.jpeg_quality)
         default=session.template or (rendered[0]["name"] if rendered else "classic")
         if settings.supabase_url and settings.service_key:
-            if _pending_preview_uploads:
-                await asyncio.gather(*tuple(_pending_preview_uploads),return_exceptions=True)
             uploader=SupabaseUploader()
             entries=[]
             for item in rendered:
