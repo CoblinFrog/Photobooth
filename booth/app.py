@@ -21,6 +21,7 @@ lock=asyncio.Lock(); session=Session(); camera=None; transport=None; templates=[
 last_capture=0.0; timed_out_until=0.0; idle_since=time.monotonic(); last_preview=time.monotonic()
 main_loop=None
 cached_preview=b""
+_pending_preview_uploads: set[asyncio.Task] = set()
 
 @asynccontextmanager
 async def lifespan(app):
@@ -121,7 +122,9 @@ async def _capture_flow():
         preview=settings.data_dir/"sessions"/session.id/"preview"/f"{session.slot}.jpg"
         await asyncio.to_thread(_make_preview,dest,preview)
         if settings.supabase_url and settings.service_key:
-            await asyncio.to_thread(_upload_preview,session.id,session.slot,preview)
+            task=asyncio.create_task(_upload_preview_background(session.id,session.slot,preview))
+            _pending_preview_uploads.add(task)
+            task.add_done_callback(_pending_preview_uploads.discard)
         session.countdown=None
         await _transition("camera_captured",force=True)
     except Exception as exc:
@@ -137,6 +140,14 @@ def _make_preview(source:Path,dest:Path):
 def _upload_preview(sid,slot,path):
     uploader=SupabaseUploader(); uploader.upload(f"sessions/{sid}/tmp/{slot}.jpg",path)
 
+async def _upload_preview_background(sid,slot,path):
+    try:
+        await asyncio.to_thread(_upload_preview,sid,slot,path)
+    except Exception:
+        # Preview upload is best effort; the original stays on disk and final
+        # strip uploads still happen when the session is finished.
+        log.warning("Could not upload review preview for photo %s",slot+1,exc_info=True)
+
 async def _finish_flow(retry=False):
     global session
     try:
@@ -146,6 +157,8 @@ async def _finish_flow(retry=False):
         rendered=await asyncio.to_thread(render_all,photos,out,settings.template_dir,settings.jpeg_quality)
         default=session.template or (rendered[0]["name"] if rendered else "classic")
         if settings.supabase_url and settings.service_key:
+            if _pending_preview_uploads:
+                await asyncio.gather(*tuple(_pending_preview_uploads),return_exceptions=True)
             uploader=SupabaseUploader()
             entries=[]
             for item in rendered:

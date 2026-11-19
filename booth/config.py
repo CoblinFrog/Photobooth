@@ -16,7 +16,7 @@ class Settings:
     pages_url: str = os.getenv("PAGES_URL", "").rstrip("/")
     data_dir: Path = Path(os.getenv("DATA_DIR", str(ROOT / "data"))).resolve()
     template_dir: Path = Path(os.getenv("TEMPLATE_DIR", str(ROOT / "templates"))).resolve()
-    countdown_seconds: int = int(os.getenv("COUNTDOWN_SECONDS", "3"))
+    countdown_seconds: int = int(os.getenv("COUNTDOWN_SECONDS", "5"))
     review_timeout_seconds: int = int(os.getenv("REVIEW_TIMEOUT_SECONDS", "120"))
     done_screen_seconds: int = int(os.getenv("DONE_SCREEN_SECONDS", "30"))
     jpeg_quality: int = int(os.getenv("JPEG_QUALITY", "90"))
