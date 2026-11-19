@@ -17,11 +17,17 @@ class GPhotoCamera:
                 else: log.warning("Camera has no Memory card capturetarget option: %s", choices)
             except Exception as exc: log.warning("Could not select camera memory card: %s", exc)
             self._resume = True
+    def reconnect(self) -> None:
+        """Release libgphoto's USB handle before claiming the camera again."""
+        with self.lock:
+            try: self.camera.exit()
+            except Exception: pass
+            time.sleep(.25)
+            self.connect()
     def preview_frame(self) -> bytes:
         with self.lock:
             if not self._resume:
-                try: self.camera.exit(); self.camera.init()
-                except Exception: self.connect()
+                self.reconnect()
                 self._resume = True
             last = None
             for attempt in range(3):
@@ -35,7 +41,7 @@ class GPhotoCamera:
             if message != self._last_preview_error:
                 log.warning("Camera live preview unavailable: %s", message)
                 self._last_preview_error = message
-            self.connect()
+            self.reconnect()
             if last: raise last
             raise RuntimeError("Preview failed")
     def capture(self, dest: Path) -> Path:
@@ -49,8 +55,11 @@ class GPhotoCamera:
                     f.save(str(dest)); self._resume = False; return dest
                 except gp.GPhoto2Error as exc:
                     last = exc
-                    if attempt == 1:
-                        self.connect()
+                    if attempt < 2:
+                        try: self.reconnect()
+                        except gp.GPhoto2Error as reconnect_error:
+                            last = reconnect_error
+                            time.sleep(.5)
             raise RuntimeError(f"Camera capture failed after retry and reconnect: {last}")
     def close(self) -> None:
         with self.lock:
