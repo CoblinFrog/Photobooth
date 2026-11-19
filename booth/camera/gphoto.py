@@ -6,6 +6,7 @@ log = logging.getLogger(__name__)
 class GPhotoCamera:
     def __init__(self):
         self.camera = gp.Camera(); self.lock = threading.RLock(); self._resume = True
+        self._last_preview_error = None
     def connect(self) -> None:
         with self.lock:
             self.camera.init()
@@ -25,9 +26,15 @@ class GPhotoCamera:
             last = None
             for attempt in range(3):
                 try:
-                    f = self.camera.capture_preview(); return bytes(f.get_data_and_size())
+                    f = self.camera.capture_preview()
+                    self._last_preview_error = None
+                    return bytes(f.get_data_and_size())
                 except gp.GPhoto2Error as exc:
                     last = exc; time.sleep(.3)
+            message = str(last)
+            if message != self._last_preview_error:
+                log.warning("Camera live preview unavailable: %s", message)
+                self._last_preview_error = message
             self.connect()
             if last: raise last
             raise RuntimeError("Preview failed")
