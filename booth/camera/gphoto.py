@@ -7,6 +7,12 @@ class GPhotoCamera:
     def __init__(self):
         self.camera = gp.Camera(); self.lock = threading.RLock(); self._resume = True
         self._last_preview_error = None; self.preview_error = None
+        self.preview_context = gp.Context()
+        self._context_error = None
+        self._context_callbacks = [self.preview_context.set_error_func(self._on_context_error, None)]
+    def _on_context_error(self, context, message, data):
+        self._context_error = str(message)
+        log.warning("gphoto2 camera: %s", self._context_error)
     def connect(self) -> None:
         with self.lock:
             self.camera.init()
@@ -35,19 +41,18 @@ class GPhotoCamera:
             last = None
             for attempt in range(3):
                 try:
-                    f = gp.check_result(gp.gp_camera_capture_preview(self.camera))
+                    self._context_error = None
+                    f = gp.check_result(gp.gp_camera_capture_preview(self.camera, context=self.preview_context))
                     data = gp.check_result(gp.gp_file_get_data_and_size(f))
                     self._last_preview_error = None; self.preview_error = None
                     return bytes(data)
                 except gp.GPhoto2Error as exc:
                     last = exc; time.sleep(.3)
-            message = str(last)
+            message = self._context_error or str(last)
             self.preview_error = message
             if message != self._last_preview_error:
                 log.warning("Camera live preview unavailable: %s", message)
                 self._last_preview_error = message
-            try: self.reconnect()
-            except Exception as exc: log.warning("Camera reconnect after preview failure failed: %s", exc)
             if last: raise last
             raise RuntimeError("Preview failed")
     def capture(self, dest: Path) -> Path:
