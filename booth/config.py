@@ -20,6 +20,7 @@ class Settings:
     review_timeout_seconds: int = int(os.getenv("REVIEW_TIMEOUT_SECONDS", "120"))
     done_screen_seconds: int = int(os.getenv("DONE_SCREEN_SECONDS", "30"))
     jpeg_quality: int = int(os.getenv("JPEG_QUALITY", "90"))
+    flash_exposure_compensation: float = float(os.getenv("FLASH_EXPOSURE_COMPENSATION", "-1.0"))
     dev: bool = os.getenv("DEV", "0") == "1"
 
 settings = Settings()
