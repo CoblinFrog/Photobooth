@@ -35,10 +35,10 @@ class GPhotoCamera:
             last = None
             for attempt in range(3):
                 try:
-                    f = gp.CameraFile()
-                    self.camera.capture_preview(f)
+                    f = gp.check_result(gp.gp_camera_capture_preview(self.camera))
+                    data = gp.check_result(gp.gp_file_get_data_and_size(f))
                     self._last_preview_error = None; self.preview_error = None
-                    return bytes(f.get_data_and_size())
+                    return bytes(data)
                 except gp.GPhoto2Error as exc:
                     last = exc; time.sleep(.3)
             message = str(last)
