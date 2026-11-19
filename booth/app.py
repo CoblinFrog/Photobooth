@@ -5,7 +5,7 @@ import asyncio, json, logging, mimetypes, secrets, shutil, time
 from pathlib import Path
 from urllib.parse import quote
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 import qrcode
@@ -55,6 +55,12 @@ async def lifespan(app):
 
 app=FastAPI(title="Photobooth",lifespan=lifespan)
 app.mount("/static",StaticFiles(directory=Path(__file__).parent/"static"),name="static")
+
+@app.get("/",include_in_schema=False)
+def home(): return RedirectResponse("/booth",status_code=307)
+
+@app.get("/favicon.ico",include_in_schema=False)
+def favicon(): return Response(status_code=204)
 
 def _start_transport():
     global transport
