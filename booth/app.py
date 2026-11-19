@@ -72,7 +72,13 @@ def _storage_public(key):
 def _state(for_client=None):
     shots=[]
     for i,p in enumerate(session.photos):
-        shots.append({"slot":i,"url":_storage_public(f"sessions/{session.id}/tmp/{i}.jpg") or f"/files/{session.id}/preview/{i}.jpg"} if p else None)
+        if p:
+            preview=settings.data_dir/"sessions"/session.id/"preview"/f"{i}.jpg"
+            version=preview.stat().st_mtime_ns if preview.exists() else 0
+            url=_storage_public(f"sessions/{session.id}/tmp/{i}.jpg") or f"/files/{session.id}/preview/{i}.jpg"
+            shots.append({"slot":i,"url":f"{url}?v={version}"})
+        else:
+            shots.append(None)
     return {"session":session.id,"control_url":f"{settings.pages_url}/control.html" if settings.pages_url else None,"phase":session.phase.value,"slot":session.slot,"template":session.template,"countdown":session.countdown,"shots":shots,"templates":_template_state(),"gallery_url":session.gallery_url,"error":session.error,"error_kind":session.error_kind,"controller_id":session.controller_id,"controller":bool(for_client and for_client==session.controller_id),"offline":bool(not transport or not transport.online),"camera_sleeping":session.phase==Phase.IDLE and time.monotonic()-idle_since>600,"local":session.local}
 
 def _broadcast():
@@ -205,7 +211,18 @@ async def preview():
             except Exception: frame=cached_preview
             if frame: yield b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "+str(len(frame)).encode()+b"\r\n\r\n"+frame+b"\r\n"
             await asyncio.sleep(1/15)
-    return StreamingResponse(stream(),media_type="multipart/x-mixed-replace; boundary=frame")
+    return StreamingResponse(stream(),media_type="multipart/x-mixed-replace; boundary=frame",headers={"Cache-Control":"no-store, no-cache, must-revalidate"})
+
+@app.get("/preview.jpg")
+async def preview_jpg():
+    global cached_preview
+    try:
+        cached_preview=await asyncio.to_thread(camera.preview_frame)
+    except Exception:
+        log.debug("Camera preview frame failed; serving the last frame",exc_info=True)
+    if not cached_preview: raise HTTPException(503,"Camera preview unavailable")
+    return Response(cached_preview,media_type="image/jpeg",headers={"Cache-Control":"no-store, no-cache, must-revalidate"})
+
 @app.get("/files/{sid}/{kind}/{filename}")
 def files(sid:str,kind:str,filename:str):
     if not sid.isalnum() or kind not in {"orig","preview","strips"} or Path(filename).name != filename: raise HTTPException(404)
