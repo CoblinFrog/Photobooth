@@ -35,7 +35,8 @@ class GPhotoCamera:
             last = None
             for attempt in range(3):
                 try:
-                    f = self.camera.capture_preview()
+                    f = gp.CameraFile()
+                    self.camera.capture_preview(f)
                     self._last_preview_error = None; self.preview_error = None
                     return bytes(f.get_data_and_size())
                 except gp.GPhoto2Error as exc:
