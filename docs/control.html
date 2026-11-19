@@ -14,7 +14,7 @@ else if(s.phase==='CAPTURING'){root.innerHTML=`<h1>Processing photo ${s.slot+1}â
 else if(s.phase==='REVIEW'){root.innerHTML=`<h1>Photo ${s.slot+1} of 4</h1>${button('Keep / Next','keep')}${button('Retake','retake',{},'secondary')}`}
 else if(s.phase==='FINAL_REVIEW'){root.innerHTML=`<h1>Review your photos</h1><p class="small">Choose a numbered photo shown on the booth screen to retake.</p>${s.shots.map((p,i)=>button(`Retake photo ${i+1}`,'retake_slot',{slot:i},'secondary')).join('')}${button('Finish','finish')}`}
 else if(s.phase==='PROCESSING'){root.innerHTML='<h1>Preparing your photo stripsâ€¦</h1><p class="small">This can take a few seconds.</p>'}
-else if(s.phase==='DONE'){root.innerHTML=`<h1>Your photos are ready</h1><p class="small">Open the gallery to save your pictures, then finish the session for the next group.</p><a class="btn" href="${s.gallery_url}">View / Save Photos</a>${button('Finish Session','new_session')}`}
+else if(s.phase==='DONE'){location.href=s.gallery_url}
 else if(s.phase==='ERROR'){root.innerHTML=`<h1>${s.error||'Something went wrong'}</h1>${button('Try upload again','retry_upload')}`}
 }
 const sb=createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);const channel=sb.channel(`booth-${sid}`).on('broadcast',{event:'state'},({payload})=>draw(payload)).subscribe(status=>{if(status==='SUBSCRIBED'){channel.send({type:'broadcast',event:'cmd',payload:{cmd:'claim',token,client_id:clientId,arg:{}}})}});

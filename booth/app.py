@@ -204,7 +204,8 @@ async def _finish_flow(retry=False):
             entries=[{"name":i["name"],"label":i["label"],"file":f"{i['name']}.jpg","url":f"/api/gallery/{session.id}/strip/{i['name']}"} for i in rendered]
             manifest={"session":session.id,"created":datetime.now(timezone.utc).isoformat(),"default":default,"templates":entries}
             _local_manifest_path(session.id).write_text(json.dumps(manifest,indent=2))
-        session.gallery_url=f"{settings.pages_url}/gallery.html?s={session.id}" if settings.pages_url else f"/gallery.html?s={session.id}"
+        gallery_query=f"s={session.id}&t={quote(session.token)}&c={quote(session.controller_id or '')}"
+        session.gallery_url=f"{settings.pages_url}/gallery.html?{gallery_query}" if settings.pages_url else f"/gallery.html?{gallery_query}"
         await _transition("done",force=True)
     except Exception as exc:
         log.exception("Processing/upload failed")
