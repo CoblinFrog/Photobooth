@@ -11,11 +11,21 @@ class GPhotoCamera:
         with self.lock:
             self.camera.init()
             try:
-                cfg = self.camera.get_config(); target = gp.check_result(gp.gp_widget_get_child_by_name(cfg, "capturetarget"))
+                cfg = self.camera.get_config(); changed = False
+                target = gp.check_result(gp.gp_widget_get_child_by_name(cfg, "capturetarget"))
                 choices = [gp.check_result(gp.gp_widget_get_choice(target, i)) for i in range(gp.check_result(gp.gp_widget_count_choices(target)))]
-                if "Memory card" in choices: gp.check_result(gp.gp_widget_set_value(target, "Memory card")); self.camera.set_config(cfg)
+                if "Memory card" in choices:
+                    gp.check_result(gp.gp_widget_set_value(target, "Memory card")); changed = True
                 else: log.warning("Camera has no Memory card capturetarget option: %s", choices)
-            except Exception as exc: log.warning("Could not select camera memory card: %s", exc)
+                try:
+                    viewfinder = gp.check_result(gp.gp_widget_get_child_by_name(cfg, "viewfinder"))
+                    viewfinder_choices = [gp.check_result(gp.gp_widget_get_choice(viewfinder, i)) for i in range(gp.check_result(gp.gp_widget_count_choices(viewfinder)))]
+                    enabled = next((choice for choice in viewfinder_choices if choice.lower() in {"1", "on", "yes", "enabled"}), "1")
+                    gp.check_result(gp.gp_widget_set_value(viewfinder, enabled)); changed = True
+                except Exception as exc:
+                    log.warning("Could not enable Nikon live view: %s", exc)
+                if changed: self.camera.set_config(cfg)
+            except Exception as exc: log.warning("Could not configure camera: %s", exc)
             self._resume = True
     def reconnect(self) -> None:
         """Release libgphoto's USB handle before claiming the camera again."""
