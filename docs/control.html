@@ -3,19 +3,20 @@
 <script type="module">
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/+esm';
 import {SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY} from './config.js';
-const params=new URLSearchParams(location.search),sid=params.get('s'),token=params.get('t'),clientKey=`booth-client-${sid}`;let clientId=localStorage.getItem(clientKey);if(!clientId){clientId=crypto.randomUUID();localStorage.setItem(clientKey,clientId)}const root=document.querySelector('#app'),banner=document.querySelector('#reconnect');let busy=false,lastState=Date.now(),state=null;
+const params=new URLSearchParams(location.search),sid=params.get('s'),token=params.get('t'),clientKey=`booth-client-${sid}`;let clientId=localStorage.getItem(clientKey);if(!clientId){clientId=crypto.randomUUID();localStorage.setItem(clientKey,clientId)}const root=document.querySelector('#app'),banner=document.querySelector('#reconnect');let busy=false,lastState=Date.now(),state=null,sessionEnded=false;
 function send(cmd,arg={}){if(busy)return;busy=true;channel.send({type:'broadcast',event:'cmd',payload:{cmd,token,client_id:clientId,arg}})}
 function button(label,cmd,arg={},cls=''){return `<button class="btn ${cls}" data-cmd="${cmd}" data-arg='${JSON.stringify(arg)}'>${label}</button>`}
 function draw(s){state=s;busy=false;lastState=Date.now();banner.classList.add('hidden');if(s.controller_id&&s.controller_id!==clientId&&s.phase!=='IDLE'){root.innerHTML='<h1>Booth is busy</h1><p class="small">Someone else is using this booth.</p>';return}
 if(s.phase==='IDLE'||s.phase==='CLAIMED'){root.innerHTML=`<h1>${s.phase==='IDLE'?'Choose a template':'Choose your photo strip'}</h1><div class="grid">${(s.templates||[]).map(t=>`<button class="choice" data-cmd="select_template" data-arg='${JSON.stringify({template:t.name})}'><img src="${t.preview}"><br>${t.label}</button>`).join('')}</div>`;if(s.phase==='IDLE')send('claim');}
 else if(s.phase==='READY'){root.innerHTML=`<h1>Photo ${s.slot+1} of 4</h1>${button('Capture','capture')}<p class="small">Get ready — the countdown will begin.</p>`}
 else if(s.phase==='COUNTDOWN'){root.innerHTML=`<h1>Get ready</h1><div class="count">${s.countdown||'📸'}</div>`}
+else if(s.phase==='CAPTURING'){root.innerHTML=`<h1>Processing photo ${s.slot+1}…</h1><p class="small">Your photo will appear on the booth screen in a moment.</p>`}
 else if(s.phase==='REVIEW'){root.innerHTML=`<h1>Photo ${s.slot+1} of 4</h1>${button('Keep / Next','keep')}${button('Retake','retake',{},'secondary')}`}
-else if(s.phase==='FINAL_REVIEW'){root.innerHTML=`<h1>Review your photos</h1>${s.shots.map((p,i)=>button(`Retake ${i+1}`,'retake_slot',{slot:i},'secondary')).join('')}${button('Finish','finish')}`}
+else if(s.phase==='FINAL_REVIEW'){root.innerHTML=`<h1>Review your photos</h1><p class="small">Choose a numbered photo shown on the booth screen to retake.</p>${s.shots.map((p,i)=>button(`Retake photo ${i+1}`,'retake_slot',{slot:i},'secondary')).join('')}${button('Finish','finish')}`}
 else if(s.phase==='PROCESSING'){root.innerHTML='<h1>Preparing your photo strips…</h1><p class="small">This can take a few seconds.</p>'}
-else if(s.phase==='DONE'){location.href=s.gallery_url}
+else if(s.phase==='DONE'){root.innerHTML=`<h1>Your photos are ready</h1><p class="small">Open the gallery to save your pictures, then finish the session for the next group.</p><a class="btn" href="${s.gallery_url}">View / Save Photos</a>${button('Finish Session','new_session')}`}
 else if(s.phase==='ERROR'){root.innerHTML=`<h1>${s.error||'Something went wrong'}</h1>${button('Try upload again','retry_upload')}`}
 }
 const sb=createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);const channel=sb.channel(`booth-${sid}`).on('broadcast',{event:'state'},({payload})=>draw(payload)).subscribe(status=>{if(status==='SUBSCRIBED'){channel.send({type:'broadcast',event:'cmd',payload:{cmd:'claim',token,client_id:clientId,arg:{}}})}});
-root.addEventListener('click',e=>{let b=e.target.closest('[data-cmd]');if(!b)return;send(b.dataset.cmd,JSON.parse(b.dataset.arg||'{}'))});setInterval(()=>{let down=Date.now()-lastState>6000;banner.classList.toggle('hidden',!down);if(down){channel.unsubscribe();sb.removeChannel(channel);location.reload()}},1000);
+root.addEventListener('click',e=>{let b=e.target.closest('[data-cmd]');if(!b)return;let cmd=b.dataset.cmd;send(cmd,JSON.parse(b.dataset.arg||'{}'));if(cmd==='new_session'){sessionEnded=true;root.innerHTML='<h1>Session finished</h1><p class="small">The booth is ready for the next group. Return to the booth screen to scan its new QR code.</p>'}});setInterval(()=>{if(sessionEnded)return;let down=Date.now()-lastState>6000;banner.classList.toggle('hidden',!down);if(down){channel.unsubscribe();sb.removeChannel(channel);location.reload()}},1000);
 </script></main></body></html>

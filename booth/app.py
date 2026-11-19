@@ -83,7 +83,7 @@ def _state(for_client=None):
         if p:
             preview=settings.data_dir/"sessions"/session.id/"preview"/f"{i}.jpg"
             version=preview.stat().st_mtime_ns if preview.exists() else 0
-            shots.append({"slot":i,"tv_url":f"/files/{session.id}/preview/{i}.jpg?v={version}"})
+            shots.append({"slot":i,"tv_url":f"/files/{session.id}/orig/{i}.jpg?v={version}"})
         else:
             shots.append(None)
     return {"session":session.id,"control_url":f"{settings.pages_url}/control.html" if settings.pages_url else None,"phase":session.phase.value,"slot":session.slot,"template":session.template,"countdown":session.countdown,"shots":shots,"templates":_template_state(),"gallery_url":session.gallery_url,"error":session.error,"error_kind":session.error_kind,"controller_id":session.controller_id,"controller":bool(for_client and for_client==session.controller_id),"offline":bool(not transport or not transport.online),"camera_sleeping":session.phase==Phase.IDLE and time.monotonic()-idle_since>600,"local":session.local}
