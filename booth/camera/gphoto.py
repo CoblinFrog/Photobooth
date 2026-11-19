@@ -16,7 +16,23 @@ class GPhotoCamera:
         log.warning("gphoto2 camera: %s", self._context_error)
     def connect(self) -> None:
         with self.lock:
-            self.camera.init()
+            for attempt in range(1, 6):
+                try:
+                    self.camera.init()
+                    break
+                except gp.GPhoto2Error as exc:
+                    if attempt == 5:
+                        raise RuntimeError(
+                            "Could not claim the camera's USB interface after 5 attempts. "
+                            "Close Photos, Image Capture, or other camera software, then "
+                            "disconnect and reconnect the camera. "
+                            f"Last gphoto2 error: {exc}"
+                        ) from exc
+                    log.warning("Could not claim camera USB interface (attempt %s/5); retrying in 1 second: %s", attempt, exc)
+                    try: self.camera.exit()
+                    except Exception: pass
+                    self.camera = gp.Camera()
+                    time.sleep(1)
             try:
                 cfg = self.camera.get_config(); changed = False
                 target = gp.check_result(gp.gp_widget_get_child_by_name(cfg, "capturetarget"))

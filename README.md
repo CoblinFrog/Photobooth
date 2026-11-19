@@ -25,7 +25,7 @@ brew install libgphoto2 pkg-config
 pip install gphoto2
 ```
 
-Set `CAMERA=gphoto` in `.env`; configure the D7100 for JPEG Fine / Large manually. The camera service selects the memory card target when the camera exposes that option. Run `./run.sh` to stop macOS's PTP handler, keep the Mac awake, and serve the booth bound to loopback. If gphoto reports that it cannot claim the USB device, rerun the script after reconnecting the camera. `scripts/test_camera.py` checks preview, capture, and preview resumption.
+Set `CAMERA=gphoto` in `.env`; configure the D7100 for JPEG Fine / Large manually. The camera service selects the memory card target when the camera exposes that option. Run `./run.sh` to stop macOS's PTP handler, keep the Mac awake, and serve the booth bound to loopback. Startup retries a failed USB claim five times. If it still fails, close Photos, Image Capture, or other camera software, then disconnect and reconnect the camera before rerunning the script. `scripts/test_camera.py` checks preview, capture, and preview resumption.
 
 ## Supabase and GitHub Pages
 

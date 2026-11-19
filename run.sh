@@ -17,7 +17,7 @@ caffeinate_pid=$!
 
 while kill -0 "$server_pid" 2>/dev/null; do
   stop_ptp_handlers
-  sleep 2
+  sleep 1
 done &
 watchdog_pid=$!
 
