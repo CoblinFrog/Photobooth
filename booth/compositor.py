@@ -30,8 +30,9 @@ def render(template_dir: Path, photos: list[Path], out: Path, quality: int=90) -
         with Image.open(photo) as source:
             fitted=ImageOps.fit(ImageOps.exif_transpose(source).convert("RGB"), (slot["w"],slot["h"]), method=_RESAMPLE)
             canvas.paste(fitted, (slot["x"],slot["y"]))
-    overlay_path=template_dir/spec.get("overlay", "")
-    if overlay_path.exists():
+    overlay_name=spec.get("overlay")
+    overlay_path=template_dir/overlay_name if overlay_name else None
+    if overlay_path and overlay_path.is_file():
         with Image.open(overlay_path) as overlay:
             canvas=Image.alpha_composite(canvas.convert("RGBA"), overlay.convert("RGBA")).convert("RGB")
     out.parent.mkdir(parents=True, exist_ok=True)
