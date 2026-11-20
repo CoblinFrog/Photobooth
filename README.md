@@ -42,6 +42,7 @@ Storage paths are session scoped. Only compressed rendered strips and the manife
 1. Copy `templates/classic/` to a new folder under `templates/`, using a short lowercase ID such as `birthday`.
 2. Put your full-canvas background image in that folder as `background.png`. Put the transparent foreground artwork in `overlay.png` at the same pixel dimensions. Keep the photo areas clear/transparent in the overlay; characters and borders can extend over them because the overlay is composited on top of each photo.
 3. Edit `template.json`: change `name`, `label`, and `category`; set `size` to `[width,height]`; set `background_image` to `background.png`; and add one `slots` entry for each photo. Each slot is `{ "x": left, "y": top, "w": width, "h": height }` in pixels from the canvas's top-left. Draw them in photo order: first rectangle is photo 1, then photo 2, and so on. Photos are center-cropped to fill these rectangles, and the number of slots sets how many photos the session takes.
+The built-in 2×3 format uses six landscape slots at a 3:2 ratio to match the D7100 photos.
 4. Replace `preview.jpg` with a small sample image of the finished design. This is only the thumbnail shown while choosing a theme on the phone; it is not the background used to render the final strip.
 5. Restart `./run.sh`. The booth finds the new format group and theme at startup and uploads the preview to Supabase. The phone flow asks for a format group first, then a theme within it. The booth renders only the selected theme.
 
