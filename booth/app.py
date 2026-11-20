@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
-import asyncio, json, logging, mimetypes, secrets, shutil, time
+import asyncio, json, logging, mimetypes, secrets, shutil, subprocess, sys, time
 from pathlib import Path
 from urllib.parse import quote
 from fastapi import FastAPI, HTTPException, Request
@@ -21,6 +21,13 @@ last_capture=0.0; timed_out_until=0.0; idle_since=time.monotonic(); last_preview
 main_loop=None
 cached_preview=b""
 _remote_cleanup_tasks: dict[str, asyncio.Task] = {}
+
+def _play_countdown_beep():
+    if sys.platform == "darwin":
+        try:
+            subprocess.Popen(["/usr/bin/osascript", "-e", "beep"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            log.warning("Could not play countdown beep")
 
 def _template_preview_filename(template_dir):
     spec=load_template(template_dir)
@@ -139,7 +146,7 @@ async def _capture_flow():
     global session
     try:
         for n in range(settings.countdown_seconds,0,-1):
-            session.countdown=n; _broadcast(); await asyncio.sleep(1)
+            session.countdown=n; _play_countdown_beep(); _broadcast(); await asyncio.sleep(1)
         session.countdown=0; _broadcast()
         await _transition("capture_started",force=True)
         dest=settings.data_dir/"sessions"/session.id/"orig"/f"{session.slot}.jpg"
