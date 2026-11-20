@@ -34,7 +34,9 @@ def render(template_dir: Path, photos: list[Path], out: Path, quality: int=90) -
     overlay_path=template_dir/overlay_name if overlay_name else None
     if overlay_path and overlay_path.is_file():
         with Image.open(overlay_path) as overlay:
-            canvas=Image.alpha_composite(canvas.convert("RGBA"), overlay.convert("RGBA")).convert("RGB")
+            overlay=ImageOps.exif_transpose(overlay).convert("RGBA")
+            if overlay.size != canvas.size: overlay=overlay.resize(canvas.size,_RESAMPLE)
+            canvas=Image.alpha_composite(canvas.convert("RGBA"), overlay).convert("RGB")
     out.parent.mkdir(parents=True, exist_ok=True)
     canvas.save(out, "JPEG", quality=quality, optimize=True, subsampling=0)
     return out
