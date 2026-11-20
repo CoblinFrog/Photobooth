@@ -1,7 +1,6 @@
 from pathlib import Path
 import logging, threading, time
 import gphoto2 as gp
-from ..config import settings
 
 log = logging.getLogger(__name__)
 class GPhotoCamera:
@@ -42,11 +41,12 @@ class GPhotoCamera:
                 else: log.warning("Camera has no Memory card capturetarget option: %s", choices)
                 try:
                     flash_comp = gp.check_result(gp.gp_widget_get_child_by_name(cfg, "flashexposurecompensation"))
-                    gp.check_result(gp.gp_widget_set_value(flash_comp, settings.flash_exposure_compensation))
+                    # Clear the previous automatic -1 EV adjustment so exposure is neutral.
+                    gp.check_result(gp.gp_widget_set_value(flash_comp, 0.0))
                     changed = True
-                    log.info("Set flash exposure compensation to %+.1f EV", settings.flash_exposure_compensation)
+                    log.info("Reset flash exposure compensation to 0 EV")
                 except Exception as exc:
-                    log.warning("Could not set flash exposure compensation to %.1f EV: %s", settings.flash_exposure_compensation, exc)
+                    log.warning("Could not reset flash exposure compensation to 0 EV: %s", exc)
                 if changed: self.camera.set_config(cfg)
             except Exception as exc: log.warning("Could not configure camera: %s", exc)
             self._resume = True
