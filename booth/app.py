@@ -7,7 +7,6 @@ from urllib.parse import quote
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from PIL import Image, ImageOps
 import qrcode
 from .camera.fake import FakeCamera
 from .compositor import render_all, template_dirs, load_template
@@ -81,8 +80,7 @@ def _state(for_client=None):
     shots=[]
     for i,p in enumerate(session.photos):
         if p:
-            preview=settings.data_dir/"sessions"/session.id/"preview"/f"{i}.jpg"
-            version=preview.stat().st_mtime_ns if preview.exists() else 0
+            version=p.stat().st_mtime_ns if p.exists() else 0
             shots.append({"slot":i,"tv_url":f"/files/{session.id}/orig/{i}.jpg?v={version}"})
         else:
             shots.append(None)
@@ -125,19 +123,12 @@ async def _capture_flow():
         dest=settings.data_dir/"sessions"/session.id/"orig"/f"{session.slot}.jpg"
         await asyncio.to_thread(camera.capture,dest)
         session.photos[session.slot]=dest
-        preview=settings.data_dir/"sessions"/session.id/"preview"/f"{session.slot}.jpg"
-        await asyncio.to_thread(_make_preview,dest,preview)
         session.countdown=None
         await _transition("camera_captured",force=True)
     except Exception as exc:
         log.exception("Capture failed")
         session.countdown=None
         await _transition("failure",{"message":"Camera problem, one moment","kind":"camera"},force=True)
-
-def _make_preview(source:Path,dest:Path):
-    dest.parent.mkdir(parents=True,exist_ok=True)
-    with Image.open(source) as im:
-        im=ImageOps.exif_transpose(im).convert("RGB"); im.thumbnail((800,800),Image.Resampling.LANCZOS); im.save(dest,"JPEG",quality=82,optimize=True)
 
 def _local_manifest_path(sid):
     return settings.data_dir/"sessions"/sid/"manifest.json"
