@@ -47,21 +47,23 @@ def transition(session: Session, command: str, arg: dict | None = None, *, clien
         else:
             if not force and client_id != session.controller_id: return "ignored"
             if command == "select_template" and session.phase == Phase.CLAIMED:
-                session.template = str(arg.get("template", "classic")); session.slot=0; session.phase=Phase.READY
+                session.template = str(arg.get("template", "classic")); session.slot=0
+                session.photos = [None] * max(1, int(arg.get("photo_count", 4)))
+                session.phase=Phase.READY
             elif command == "capture" and session.phase == Phase.READY: session.phase=Phase.COUNTDOWN
             elif command == "retake" and session.phase == Phase.REVIEW:
                 session.photos[session.slot]=None; session.phase=Phase.READY
             elif command == "keep" and session.phase == Phase.REVIEW:
                 if session.return_to_final:
                     session.return_to_final=False; session.phase=Phase.FINAL_REVIEW
-                elif session.slot == 3:
+                elif session.slot == len(session.photos) - 1:
                     session.phase=Phase.FINAL_REVIEW
                 else:
                     session.slot += 1; session.phase=Phase.READY
             elif command == "retake_slot" and session.phase == Phase.FINAL_REVIEW:
                 try: n=int(arg["slot"])
                 except (KeyError,ValueError,TypeError): return "error: bad_slot"
-                if not 0 <= n < 4: return "error: bad_slot"
+                if not 0 <= n < len(session.photos): return "error: bad_slot"
                 session.slot=n; session.photos[n]=None; session.return_to_final=True; session.phase=Phase.READY
             elif command == "finish" and session.phase == Phase.FINAL_REVIEW: session.phase=Phase.PROCESSING
             elif command == "camera_captured" and session.phase == Phase.CAPTURING: session.phase=Phase.REVIEW

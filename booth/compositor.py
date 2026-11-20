@@ -7,7 +7,7 @@ _RESAMPLE=Image.Resampling.LANCZOS
 
 def load_template(template_dir: Path) -> dict:
     data=json.loads((template_dir/"template.json").read_text())
-    if len(data.get("slots", [])) != 4: raise ValueError(f"Template {template_dir.name} must define exactly 4 slots")
+    if len(data.get("slots", [])) < 1: raise ValueError(f"Template {template_dir.name} must define at least one photo slot")
     if len(data.get("size", [])) != 2: raise ValueError(f"Template {template_dir.name} has invalid size")
     return data
 
@@ -19,7 +19,7 @@ def template_dirs(root: Path) -> list[Path]:
 
 def render(template_dir: Path, photos: list[Path], out: Path, quality: int=90) -> Path:
     spec=load_template(template_dir)
-    if len(photos) != 4: raise ValueError("Exactly four photos are required")
+    if len(photos) != len(spec["slots"]): raise ValueError(f"Template requires {len(spec['slots'])} photos")
     if spec.get("background_image"):
         with Image.open(template_dir/spec["background_image"]) as background:
             canvas=ImageOps.exif_transpose(background).convert("RGB")

@@ -106,6 +106,13 @@ def _broadcast():
 
 async def _transition(cmd,arg=None,client_id=None,token=None,force=False):
     global session, idle_since, timed_out_until
+    arg=arg or {}
+    if not isinstance(arg,dict): arg={"template":arg}
+    if cmd=="select_template":
+        template_name=str(arg.get("template", "classic"))
+        template_dir=next((path for path in templates if path.name==template_name),None)
+        if template_dir:
+            arg={**arg,"photo_count":len(load_template(template_dir)["slots"])}
     async with lock:
         result=transition(session,cmd,arg,client_id=client_id,token=token,force=force)
         if result=="reset":
@@ -187,7 +194,7 @@ async def _finish_flow(retry=False):
     global session
     try:
         photos=[p for p in session.photos if p]
-        if len(photos)!=4: raise ValueError("All four photos are required")
+        if len(photos)!=len(session.photos) or any(photo is None for photo in session.photos): raise ValueError(f"All {len(session.photos)} photos are required")
         out=settings.data_dir/"sessions"/session.id/"strips"
         chosen=session.template or "classic"
         template_dir=next((path for path in templates if path.name==chosen),None)
@@ -320,7 +327,7 @@ async def _local_command(cmd,arg=None):
         if result=="accepted": return await _transition("select_template",{"template":"classic"},client,session.token,True)
         return result
     if session.local:
-        if session.phase==Phase.CLAIMED and cmd=="select_template": arg={"template":arg or "classic"}
+        if session.phase==Phase.CLAIMED and cmd=="select_template": arg=arg if isinstance(arg,dict) else {"template":arg or "classic"}
         if cmd=="step":
             cmd={Phase.READY:"capture",Phase.REVIEW:"keep",Phase.FINAL_REVIEW:"finish",Phase.ERROR:("retry_upload" if session.error_kind=="upload" else "")}.get(session.phase,"")
         c=cmd if cmd!="start" else "claim"
