@@ -37,7 +37,7 @@ Storage paths are session scoped. Only compressed rendered strips and the manife
 
 ## Templates and development
 
-Run `python make_sample_templates.py` to generate `classic` and `grid`. Each template folder contains `template.json`, `overlay.png`, and `preview.jpg`; every template must define exactly four photo slots. Add templates by adding folders under `templates/`.
+Open `http://127.0.0.1:8000/studio` on the booth Mac to make a template: upload a background image, optionally upload a transparent foreground overlay, and drag four photo areas over the image. Give it a format group and theme label. New themes appear in the phone flow under format group → theme. The booth renders only the selected theme. For manual templates, each folder under `templates/` contains `template.json`, `overlay.png`, and `preview.jpg`; `background_image` can point to a full-canvas image behind the photos instead of a solid `background` color. Every template must define exactly four photo slots. `python make_sample_templates.py` regenerates the bundled `classic` and `grid` samples.
 
 `DEV=1` enables `/api/dev/cmd` for local test sessions. Turn it off for normal booth operation. The server does not expose a phone control page locally. The TV uses `/api/state` and `/preview.mjpg`; browser Space starts a local fake-camera test session.
 

@@ -1,15 +1,16 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
-import asyncio, json, logging, mimetypes, secrets, shutil, time
+import asyncio, base64, binascii, json, logging, mimetypes, re, secrets, shutil, time
 from pathlib import Path
 from urllib.parse import quote
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from PIL import Image, ImageDraw, ImageOps
 import qrcode
 from .camera.fake import FakeCamera
-from .compositor import render_all, template_dirs, load_template
+from .compositor import render, template_dirs, load_template
 from .config import settings
 from .state import Phase, Session, transition
 from .transport import RealtimeTransport
@@ -70,7 +71,7 @@ def _start_transport():
     transport.start()
 
 def _template_state():
-    return [{"name":p.name,"label":load_template(p).get("label",p.name),"preview":_storage_public(f"templates/{p.name}/preview.jpg") or f"/templates/{p.name}/preview.jpg"} for p in templates]
+    return [{"name":p.name,"label":load_template(p).get("label",p.name),"category":load_template(p).get("category","Other"),"preview":_storage_public(f"templates/{p.name}/preview.jpg") or f"/templates/{p.name}/preview.jpg"} for p in templates]
 
 def _storage_public(key):
     if not settings.supabase_url: return None
@@ -174,8 +175,13 @@ async def _finish_flow(retry=False):
         photos=[p for p in session.photos if p]
         if len(photos)!=4: raise ValueError("All four photos are required")
         out=settings.data_dir/"sessions"/session.id/"strips"
-        rendered=await asyncio.to_thread(render_all,photos,out,settings.template_dir,settings.jpeg_quality)
-        default=session.template or (rendered[0]["name"] if rendered else "classic")
+        chosen=session.template or "classic"
+        template_dir=next((path for path in templates if path.name==chosen),None)
+        if template_dir is None: raise ValueError(f"Selected template '{chosen}' is unavailable")
+        output=await asyncio.to_thread(render,template_dir,photos,out/f"{chosen}.jpg",settings.jpeg_quality)
+        spec=load_template(template_dir)
+        rendered=[{"name":chosen,"label":spec.get("label",chosen),"file":str(output)}]
+        default=chosen
         if settings.supabase_url and settings.service_key:
             uploader=SupabaseUploader()
             entries=[]
@@ -226,6 +232,72 @@ async def _supervisor():
 
 @app.get("/booth",response_class=HTMLResponse)
 def booth(): return FileResponse(Path(__file__).parent/"static/booth.html")
+@app.get("/studio",response_class=HTMLResponse)
+def template_studio(): return FileResponse(Path(__file__).parent/"static/studio.html")
+
+def _decode_template_image(data_url,field):
+    if not isinstance(data_url,str) or "," not in data_url: raise HTTPException(400,f"{field} image is missing")
+    header,encoded=data_url.split(",",1)
+    if ";base64" not in header: raise HTTPException(400,f"{field} image must be base64 encoded")
+    try: raw=base64.b64decode(encoded,validate=True)
+    except (binascii.Error,ValueError): raise HTTPException(400,f"{field} image data is invalid")
+    if len(raw)>25_000_000: raise HTTPException(413,f"{field} image must be 25 MB or smaller")
+    try:
+        image=Image.open(BytesIO(raw))
+    except Exception: raise HTTPException(400,f"{field} is not a supported image")
+    if image.width*image.height>40_000_000: raise HTTPException(413,f"{field} image dimensions are too large")
+    try: image.load(); return ImageOps.exif_transpose(image)
+    except Exception: raise HTTPException(400,f"{field} image is not valid")
+
+@app.post("/api/templates")
+async def create_template(request:Request):
+    global templates
+    body=await request.json()
+    name=re.sub(r"[^a-z0-9]+","-",str(body.get("name","")).lower()).strip("-")
+    label=str(body.get("label","")).strip(); category=str(body.get("category","")).strip()
+    if not name or len(name)>48: raise HTTPException(400,"Enter a short theme name using letters or numbers")
+    if not label or len(label)>64: raise HTTPException(400,"Enter a theme label")
+    if not category or len(category)>48: raise HTTPException(400,"Enter a format group")
+    target=settings.template_dir/name
+    if target.exists(): raise HTTPException(409,"A theme with this name already exists")
+    background=_decode_template_image(body.get("background"),"Background")
+    overlay=_decode_template_image(body.get("overlay"),"Overlay")
+    if background.width<300 or background.height<300: raise HTTPException(400,"Background must be at least 300 × 300 pixels")
+    if overlay.size!=background.size: raise HTTPException(400,"Overlay dimensions must match the background")
+    if overlay.mode not in ("RGBA","LA","P") or (overlay.mode=="P" and "transparency" not in overlay.info):
+        raise HTTPException(400,"Overlay must be a PNG with transparency")
+    raw_slots=body.get("slots")
+    if not isinstance(raw_slots,list) or len(raw_slots)!=4: raise HTTPException(400,"Mark exactly four photo areas")
+    slots=[]
+    for index,item in enumerate(raw_slots):
+        try: slot={key:int(item[key]) for key in ("x","y","w","h")}
+        except (KeyError,TypeError,ValueError): raise HTTPException(400,f"Photo area {index+1} is invalid")
+        if slot["x"]<0 or slot["y"]<0 or slot["w"]<20 or slot["h"]<20 or slot["x"]+slot["w"]>background.width or slot["y"]+slot["h"]>background.height:
+            raise HTTPException(400,f"Photo area {index+1} must fit inside the background")
+        slots.append(slot)
+    target.mkdir(parents=True)
+    try:
+        ImageOps.exif_transpose(background).convert("RGB").save(target/"background.png")
+        overlay.convert("RGBA").save(target/"overlay.png")
+        spec={"name":name,"label":label,"category":category,"size":[background.width,background.height],"background_image":"background.png","slots":slots,"overlay":"overlay.png","preview":"preview.jpg"}
+        preview=ImageOps.exif_transpose(background).convert("RGB")
+        draw=ImageDraw.Draw(preview)
+        for index,slot in enumerate(slots,1):
+            draw.rectangle((slot["x"],slot["y"],slot["x"]+slot["w"],slot["y"]+slot["h"]),fill=(93,108,124))
+            draw.text((slot["x"]+12,slot["y"]+12),f"PHOTO {index}",fill="white")
+        preview=Image.alpha_composite(preview.convert("RGBA"),overlay.convert("RGBA")).convert("RGB")
+        preview.thumbnail((900,900),Image.Resampling.LANCZOS)
+        preview.save(target/"preview.jpg",quality=80,optimize=True)
+        (target/"template.json").write_text(json.dumps(spec,indent=2)+"\n")
+        load_template(target)
+        if settings.supabase_url and settings.service_key:
+            try: await asyncio.to_thread(SupabaseUploader().upload,f"templates/{name}/preview.jpg",target/"preview.jpg")
+            except Exception: log.warning("Could not publish new template preview",exc_info=True)
+        templates=template_dirs(settings.template_dir)
+    except Exception:
+        shutil.rmtree(target,ignore_errors=True)
+        raise
+    return {"name":name,"label":label,"category":category}
 @app.get("/api/state")
 def api_state():
     result=_state()

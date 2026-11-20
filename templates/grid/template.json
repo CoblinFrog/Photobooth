@@ -1,6 +1,7 @@
 {
   "name": "grid",
   "label": "Modern Grid",
+  "category": "2×2 Grid",
   "size": [
     1200,
     1200

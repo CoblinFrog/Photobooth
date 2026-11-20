@@ -1,6 +1,7 @@
 {
   "name": "classic",
   "label": "Classic",
+  "category": "Classic Strip",
   "size": [
     600,
     1800

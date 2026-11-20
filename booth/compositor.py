@@ -20,7 +20,12 @@ def template_dirs(root: Path) -> list[Path]:
 def render(template_dir: Path, photos: list[Path], out: Path, quality: int=90) -> Path:
     spec=load_template(template_dir)
     if len(photos) != 4: raise ValueError("Exactly four photos are required")
-    canvas=Image.new("RGB", tuple(spec["size"]), spec.get("background", "white"))
+    if spec.get("background_image"):
+        with Image.open(template_dir/spec["background_image"]) as background:
+            canvas=ImageOps.exif_transpose(background).convert("RGB")
+            if canvas.size != tuple(spec["size"]): canvas=canvas.resize(tuple(spec["size"]),_RESAMPLE)
+    else:
+        canvas=Image.new("RGB", tuple(spec["size"]), spec.get("background", "white"))
     for photo, slot in zip(photos, spec["slots"]):
         with Image.open(photo) as source:
             fitted=ImageOps.fit(ImageOps.exif_transpose(source).convert("RGB"), (slot["w"],slot["h"]), method=_RESAMPLE)
