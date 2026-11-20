@@ -37,7 +37,15 @@ Storage paths are session scoped. Only compressed rendered strips and the manife
 
 ## Templates and development
 
-Open `http://127.0.0.1:8000/studio` on the booth Mac to make a template: upload a background image, optionally upload a transparent foreground overlay, and drag four photo areas over the image. Give it a format group and theme label. New themes appear in the phone flow under format group → theme. The booth renders only the selected theme. For manual templates, each folder under `templates/` contains `template.json`, `overlay.png`, and `preview.jpg`; `background_image` can point to a full-canvas image behind the photos instead of a solid `background` color. Every template must define exactly four photo slots. `python make_sample_templates.py` regenerates the bundled `classic` and `grid` samples.
+### Create a theme manually
+
+1. Copy `templates/classic/` to a new folder under `templates/`, using a short lowercase ID such as `birthday`.
+2. Put your full-canvas background image in that folder as `background.png`. Put the transparent foreground artwork in `overlay.png` at the same pixel dimensions. Keep the photo areas clear/transparent in the overlay; characters and borders can extend over them because the overlay is composited on top of each photo.
+3. Edit `template.json`: change `name`, `label`, and `category`; set `size` to `[width,height]`; set `background_image` to `background.png`; and update the four `slots`. Each slot is `{ "x": left, "y": top, "w": width, "h": height }` in pixels from the canvas's top-left. Draw them in photo order: first rectangle is photo 1, then photo 2, and so on. Photos are center-cropped to fill these rectangles.
+4. Replace `preview.jpg` with a small sample image of the finished design. This is only the thumbnail shown while choosing a theme on the phone; it is not the background used to render the final strip.
+5. Restart `./run.sh`. The booth finds the new format group and theme at startup and uploads the preview to Supabase. The phone flow asks for a format group first, then a theme within it. The booth renders only the selected theme.
+
+For a solid-color background, omit `background_image` and use `"background": "#ffffff"`. Every template must define exactly four photo slots. `python make_sample_templates.py` regenerates the bundled `classic` and `grid` samples.
 
 `DEV=1` enables `/api/dev/cmd` for local test sessions. Turn it off for normal booth operation. The server does not expose a phone control page locally. The TV uses `/api/state` and `/preview.mjpg`; browser Space starts a local fake-camera test session.
 
