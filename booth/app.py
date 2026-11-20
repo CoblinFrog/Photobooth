@@ -22,6 +22,14 @@ main_loop=None
 cached_preview=b""
 _remote_cleanup_tasks: dict[str, asyncio.Task] = {}
 
+def _template_preview_filename(template_dir):
+    spec=load_template(template_dir)
+    configured=spec.get("preview","preview.jpg")
+    if (template_dir/configured).is_file(): return configured
+    for candidate in ("preview.jpg","preview.jpeg","preview.png","preview.webp"):
+        if (template_dir/candidate).is_file(): return candidate
+    return configured
+
 @asynccontextmanager
 async def lifespan(app):
     global camera,templates,transport,main_loop
@@ -41,7 +49,7 @@ async def lifespan(app):
         try:
             uploader=SupabaseUploader()
             for folder in templates:
-                preview=folder/load_template(folder).get("preview", "preview.jpg")
+                preview=folder/_template_preview_filename(folder)
                 if preview.exists(): await asyncio.to_thread(uploader.upload,f"templates/{folder.name}/{preview.name}",preview)
         except Exception: log.warning("Could not publish template preview images",exc_info=True)
     _start_transport()
@@ -70,7 +78,11 @@ def _start_transport():
     transport.start()
 
 def _template_state():
-    return [{"name":p.name,"label":load_template(p).get("label",p.name),"category":load_template(p).get("category","Other"),"preview":_storage_public(f"templates/{p.name}/preview.jpg") or f"/templates/{p.name}/preview.jpg"} for p in templates]
+    state=[]
+    for path in templates:
+        spec=load_template(path); preview=_template_preview_filename(path)
+        state.append({"name":path.name,"label":spec.get("label",path.name),"category":spec.get("category","Other"),"preview":_storage_public(f"templates/{path.name}/{preview}") or f"/templates/{path.name}/{preview}"})
+    return state
 
 def _storage_public(key):
     if not settings.supabase_url: return None
@@ -84,7 +96,10 @@ def _state(for_client=None):
             shots.append({"slot":i,"tv_url":f"/files/{session.id}/orig/{i}.jpg?v={version}"})
         else:
             shots.append(None)
-    return {"session":session.id,"control_url":f"{settings.pages_url}/control.html" if settings.pages_url else None,"phase":session.phase.value,"slot":session.slot,"template":session.template,"countdown":session.countdown,"shots":shots,"templates":_template_state(),"gallery_url":session.gallery_url,"error":session.error,"error_kind":session.error_kind,"controller_id":session.controller_id,"controller":bool(for_client and for_client==session.controller_id),"offline":bool(not transport or not transport.online),"camera_sleeping":session.phase==Phase.IDLE and time.monotonic()-idle_since>600,"local":session.local}
+    strip_path=settings.data_dir/"sessions"/session.id/"strips"/f"{session.template}.jpg" if session.template else None
+    strip_version=strip_path.stat().st_mtime_ns if strip_path and strip_path.exists() else 0
+    strip_url=f"/files/{session.id}/strips/{quote(session.template,safe='')}.jpg?v={strip_version}" if session.template else None
+    return {"session":session.id,"control_url":f"{settings.pages_url}/control.html" if settings.pages_url else None,"phase":session.phase.value,"slot":session.slot,"template":session.template,"countdown":session.countdown,"shots":shots,"templates":_template_state(),"gallery_url":session.gallery_url,"strip_url":strip_url,"error":session.error,"error_kind":session.error_kind,"controller_id":session.controller_id,"controller":bool(for_client and for_client==session.controller_id),"offline":bool(not transport or not transport.online),"camera_sleeping":session.phase==Phase.IDLE and time.monotonic()-idle_since>600,"local":session.local}
 
 def _broadcast():
     if transport: transport.send_state(_state())
