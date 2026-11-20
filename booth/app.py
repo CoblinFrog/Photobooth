@@ -141,7 +141,10 @@ async def _handle_command(msg):
     if not isinstance(msg,dict): return
     cmd=msg.get("cmd"); client_id=msg.get("client_id"); token=msg.get("token")
     if cmd=="capture" and time.monotonic()-last_capture<2: return
+    ended_session_id=session.id
     result=await _transition(str(cmd),msg.get("arg") or {},client_id,token)
+    if result=="reset" and cmd=="new_session" and settings.supabase_url and settings.service_key:
+        _cleanup_remote_session_now(ended_session_id)
     if result=="accepted":
         if cmd=="capture":
             last_capture=time.monotonic(); asyncio.create_task(_capture_flow())
@@ -174,6 +177,13 @@ def _schedule_remote_cleanup(sid,expires_at):
     task=asyncio.create_task(_expire_remote_session(sid,expires_at))
     _remote_cleanup_tasks[sid]=task
     task.add_done_callback(lambda finished, session_id=sid: _remote_cleanup_tasks.pop(session_id,None) if _remote_cleanup_tasks.get(session_id) is finished else None)
+
+def _cleanup_remote_session_now(sid):
+    task=_remote_cleanup_tasks.get(sid)
+    if task and not task.done():
+        task.cancel()
+        _remote_cleanup_tasks.pop(sid,None)
+    _schedule_remote_cleanup(sid,datetime.now(timezone.utc))
 
 def _resume_remote_cleanup_tasks():
     for manifest_path in (settings.data_dir/"sessions").glob("*/manifest.json"):
