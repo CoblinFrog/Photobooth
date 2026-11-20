@@ -7,6 +7,7 @@ from urllib.parse import quote
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from PIL import Image, ImageOps
 import qrcode
 from .camera.fake import FakeCamera
 from .compositor import render, template_dirs, load_template
@@ -107,12 +108,16 @@ def _state(for_client=None):
     strip_version=strip_path.stat().st_mtime_ns if strip_path and strip_path.exists() else 0
     strip_url=f"/files/{session.id}/strips/{quote(session.template,safe='')}.jpg?v={strip_version}" if session.template else None
     selected=next((path for path in templates if path.name==session.template),None)
-    photo_aspect=1.5
+    photo_aspect=1.5; overlay_url=None
     if selected:
-        slots=load_template(selected)["slots"]
+        spec=load_template(selected); slots=spec["slots"]
         slot=slots[min(session.slot,len(slots)-1)]
         photo_aspect=slot["w"]/slot["h"]
-    return {"session":session.id,"control_url":f"{settings.pages_url}/control.html" if settings.pages_url else None,"phase":session.phase.value,"slot":session.slot,"template":session.template,"photo_aspect":photo_aspect,"countdown":session.countdown,"shots":shots,"templates":_template_state(),"gallery_url":session.gallery_url,"strip_url":strip_url,"error":session.error,"error_kind":session.error_kind,"controller_id":session.controller_id,"controller":bool(for_client and for_client==session.controller_id),"offline":bool(not transport or not transport.online),"camera_sleeping":session.phase==Phase.IDLE and time.monotonic()-idle_since>600,"local":session.local}
+        overlay_name=spec.get("overlay")
+        overlay_path=selected/overlay_name if overlay_name else None
+        if overlay_path and overlay_path.is_file():
+            overlay_url=f"/api/template-overlay/{quote(selected.name,safe='')}/{session.slot}.png?v={overlay_path.stat().st_mtime_ns}"
+    return {"session":session.id,"control_url":f"{settings.pages_url}/control.html" if settings.pages_url else None,"phase":session.phase.value,"slot":session.slot,"template":session.template,"photo_aspect":photo_aspect,"overlay_url":overlay_url,"countdown":session.countdown,"shots":shots,"templates":_template_state(),"gallery_url":session.gallery_url,"strip_url":strip_url,"error":session.error,"error_kind":session.error_kind,"controller_id":session.controller_id,"controller":bool(for_client and for_client==session.controller_id),"offline":bool(not transport or not transport.online),"camera_sleeping":session.phase==Phase.IDLE and time.monotonic()-idle_since>600,"local":session.local}
 
 def _broadcast():
     if transport: transport.send_state(_state())
@@ -325,6 +330,23 @@ def template_file(name:str,filename:str):
     path=settings.template_dir/name/filename
     if name not in {p.name for p in templates} or not path.is_file(): raise HTTPException(404)
     return FileResponse(path)
+@app.get("/api/template-overlay/{name}/{slot}.png")
+def template_overlay(name:str,slot:int):
+    template_dir=next((path for path in templates if path.name==name),None)
+    if template_dir is None: raise HTTPException(404)
+    spec=load_template(template_dir); slots=spec["slots"]
+    if not 0<=slot<len(slots) or not spec.get("overlay"): raise HTTPException(404)
+    overlay_path=template_dir/spec["overlay"]
+    try: overlay_path.resolve().relative_to(template_dir.resolve())
+    except ValueError: raise HTTPException(404)
+    if not overlay_path.is_file(): raise HTTPException(404)
+    area=slots[slot]
+    with Image.open(overlay_path) as image:
+        overlay=ImageOps.exif_transpose(image).convert("RGBA")
+        if overlay.size!=tuple(spec["size"]): raise HTTPException(422,"Overlay dimensions must match the template canvas")
+        crop=overlay.crop((area["x"],area["y"],area["x"]+area["w"],area["y"]+area["h"]))
+        data=BytesIO(); crop.save(data,format="PNG")
+    return Response(data.getvalue(),media_type="image/png",headers={"Cache-Control":"public, max-age=3600"})
 @app.get("/gallery.html")
 def local_gallery(): return FileResponse(Path(__file__).parent.parent/"docs/gallery.html")
 @app.get("/config.js")
