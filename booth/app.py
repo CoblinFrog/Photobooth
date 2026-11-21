@@ -115,12 +115,14 @@ def _state(for_client=None):
         photo_aspect=slot["w"]/slot["h"]
         overlay_name=spec.get("overlay")
         overlay_path=selected/overlay_name if overlay_name else None
+        overlay_version=overlay_path.stat().st_mtime_ns if overlay_path and overlay_path.is_file() else 0
         if overlay_path and overlay_path.is_file():
-            overlay_version=overlay_path.stat().st_mtime_ns
             overlay_url=f"/api/template-overlay/{quote(selected.name,safe='')}/{session.slot}.png?v={overlay_version}"
-            for i,shot in enumerate(shots):
-                if shot and i<len(slots):
-                    shot["overlay_url"]=f"/api/template-overlay/{quote(selected.name,safe='')}/{i}.png?v={overlay_version}"
+        for i,shot in enumerate(shots):
+            if shot and i<len(slots):
+                photo_path=session.photos[i]
+                photo_version=photo_path.stat().st_mtime_ns if photo_path.exists() else 0
+                shot["tv_url"]=f"/api/session-preview/{session.id}/{i}.jpg?v={photo_version}-{overlay_version}"
     return {"session":session.id,"control_url":f"{settings.pages_url}/control.html" if settings.pages_url else None,"phase":session.phase.value,"slot":session.slot,"template":session.template,"photo_aspect":photo_aspect,"overlay_url":overlay_url,"countdown":session.countdown,"shots":shots,"templates":_template_state(),"gallery_url":session.gallery_url,"strip_url":strip_url,"error":session.error,"error_kind":session.error_kind,"controller_id":session.controller_id,"controller":bool(for_client and for_client==session.controller_id),"offline":bool(not transport or not transport.online),"camera_sleeping":session.phase==Phase.IDLE and time.monotonic()-idle_since>600,"local":session.local}
 
 def _broadcast():
@@ -329,6 +331,29 @@ def files(sid:str,kind:str,filename:str):
     except ValueError: raise HTTPException(404)
     if not path.is_file(): raise HTTPException(404)
     return FileResponse(path)
+@app.get("/api/session-preview/{sid}/{slot}.jpg")
+def session_preview(sid:str,slot:int):
+    if not sid.isalnum() or sid!=session.id or not 0<=slot<len(session.photos): raise HTTPException(404)
+    photo_path=session.photos[slot]
+    if not photo_path or not photo_path.is_file(): raise HTTPException(404)
+    template_dir=next((path for path in templates if path.name==session.template),None)
+    if template_dir is None: raise HTTPException(404)
+    spec=load_template(template_dir); area=spec["slots"][slot]
+    size=(area["w"],area["h"])
+    with Image.open(photo_path) as source:
+        photo=ImageOps.fit(ImageOps.exif_transpose(source).convert("RGB"),size,method=Image.Resampling.LANCZOS).convert("RGBA")
+    overlay_name=spec.get("overlay")
+    overlay_path=template_dir/overlay_name if overlay_name else None
+    if overlay_path and overlay_path.is_file():
+        try: overlay_path.resolve().relative_to(template_dir.resolve())
+        except ValueError: raise HTTPException(404)
+        with Image.open(overlay_path) as source:
+            overlay=ImageOps.exif_transpose(source).convert("RGBA")
+            if overlay.size!=tuple(spec["size"]): raise HTTPException(422,"Overlay dimensions must match the template canvas")
+            overlay=overlay.crop((area["x"],area["y"],area["x"]+area["w"],area["y"]+area["h"]))
+        photo=Image.alpha_composite(photo,overlay)
+    output=BytesIO(); photo.convert("RGB").save(output,format="JPEG",quality=90,optimize=True)
+    return Response(output.getvalue(),media_type="image/jpeg",headers={"Cache-Control":"private, max-age=3600"})
 @app.get("/templates/{name}/{filename}")
 def template_file(name:str,filename:str):
     path=settings.template_dir/name/filename
