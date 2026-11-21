@@ -116,7 +116,11 @@ def _state(for_client=None):
         overlay_name=spec.get("overlay")
         overlay_path=selected/overlay_name if overlay_name else None
         if overlay_path and overlay_path.is_file():
-            overlay_url=f"/api/template-overlay/{quote(selected.name,safe='')}/{session.slot}.png?v={overlay_path.stat().st_mtime_ns}"
+            overlay_version=overlay_path.stat().st_mtime_ns
+            overlay_url=f"/api/template-overlay/{quote(selected.name,safe='')}/{session.slot}.png?v={overlay_version}"
+            for i,shot in enumerate(shots):
+                if shot and i<len(slots):
+                    shot["overlay_url"]=f"/api/template-overlay/{quote(selected.name,safe='')}/{i}.png?v={overlay_version}"
     return {"session":session.id,"control_url":f"{settings.pages_url}/control.html" if settings.pages_url else None,"phase":session.phase.value,"slot":session.slot,"template":session.template,"photo_aspect":photo_aspect,"overlay_url":overlay_url,"countdown":session.countdown,"shots":shots,"templates":_template_state(),"gallery_url":session.gallery_url,"strip_url":strip_url,"error":session.error,"error_kind":session.error_kind,"controller_id":session.controller_id,"controller":bool(for_client and for_client==session.controller_id),"offline":bool(not transport or not transport.online),"camera_sleeping":session.phase==Phase.IDLE and time.monotonic()-idle_since>600,"local":session.local}
 
 def _broadcast():
